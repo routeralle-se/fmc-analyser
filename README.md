@@ -3,103 +3,145 @@
 
 ![FMC Analyser logo](assets/fmc_analyser_logo.png)
 
-[![published](https://static.production.devnetcloud.com/codeexchange/assets/images/devnet-published.svg)](https://developer.cisco.com/codeexchange/github/repo/GetCon-Hungary/fmc-analyser)
+Forked from [GetCon-Hungary/fmc-analyser](https://github.com/GetCon-Hungary/fmc-analyser)
 
 ## Overview
 
-FMC Analyser is a powerful tool designed to analyse access policies from Cisco Secure Firewall Management System. It facilitates security analysis and audits by providing detailed insights into access rules. With the ability to export to Excel and additional analytical features, FMC Analyser empowers users to assess network security comprehensively.
+FMC Analyser is a tool for analysing access policies from Cisco Secure Firewall Management Center. It pulls policies, rules, networks, ports, geolocations and per-rule hit counts and writes a styled Excel report so security and service owners can see at a glance which rules need attention.
 
-## Key Features
+## Key features
 
-- **Access policy analysis**: Gain deep insights into access policies, enabling efficient security analysis and audit processes.
+- **Access policy analysis** — rule-by-rule view with risk scoring and per-rule hit counts.
+- **Rule Rating + Risk Score** — every rule is scored across six risk dimensions (source/destination network static & dynamic, destination port static & dynamic) and bucketed into NONE / LOW / MEDIUM / HIGH / CRITICAL. A `Needs Review` flag highlights enabled allow-rules at MEDIUM or worse.
+- **Geolocation-aware** — recognises rules restricted by Continent / Country / custom Geolocation. Rules with no IP networks but a geo restriction are no longer mis-classified as "any".
+- **Hit counts** — aggregates per-device counters from FMC's operational endpoint. HA pairs and clusters are expanded so the active unit's real counters are picked up. `Hit Status` (Used / Unused / N/A) makes "high-risk but unused → cleanup candidate" filterable.
+- **Excel UX** — every sheet has an auto-filter, a frozen header, color-coded Rule Rating cells, and large numbers (e.g. IPv6 network sizes) are written so Excel doesn't render them as scientific notation.
 
-- **Export to Excel**: Seamlessly export analysis results to Excel for further review and sharing with stakeholders.
+## How it works
 
-- **Comprehensive metrics**: Calculate various metrics including network objects and network group size, duplicates, references from ACP rules, group complexity and depth, port and port group size, reference count, duplicates, and security risk.
+1. Pull access policies, rules, networks, ports, and geolocations from FMC over the REST API.
+2. Build internal models, compute size / risk metrics, attach hit counts.
+3. Write a `final.xlsx` workbook with the layout below.
 
-- **Customizable risk assessment**: Users can customize risk classes based on their specific security requirements, allowing for tailored risk assessment.
+## Getting started
 
-## How It Works
+```bash
+git clone https://github.com/routeralle-se/fmc-analyser.git
+cd fmc-analyser
+pip install -r requirements.txt
+python3 analyser.py --host <FMC_IP> --username <user> --password <pwd>
+```
 
-1. **Input access policies**: Import access policies from Cisco Secure Firewall Management System into FMC Analyser.
-
-2. **Analytical calculations**: FMC Analyser calculates a range of metrics including network object sizes, duplicates, rule references, and security risk levels.
-
-3. **Generate Excel report**: Generate a comprehensive Excel report containing calculated risk levels for all access rules. Rules posing high security risks, such as those allowing broad source IPs like 'any', are highlighted for immediate attention.
-
-4. **Customize risk parameters**: Users have the flexibility to adjust risk parameters to align with their organization's security policies and priorities.
-
-## Getting Started
-
-1. Clone the FMC Analyser repository from GitHub: `git clone https://github.com/GetCon-Hungary/fmc-analyser.git`
-
-2. Install the necessary dependencies specified in the `requirements.txt` file: `pip install -r requirements.txt`
-
-3. Customize risk parameters, if needed in the `config.yml` file.
-
-4. Run FMC Analyser to start the processing (See [Usage examples](#usage-examples))
-
-5. Analyse the generated Excel report to identify security risks and take necessary actions.
+The analyser writes its output to `exports/final.xlsx` by default.
 
 ## Usage
 
-- First configure the application to your needs by modifying the `config.yml` file.
-- Run the application with the following: `python3 analyser.py`
-- Command line arguments
-  - `-H / --host`: IP address of FMC (required)
-  - `-U / --username`: FMC login username (required)
-  - `-P / --password`: FMC login password (required)
-  - `-A / --acp`: Rule name you want to analyse. Leave blank for default "all"
-  - `-C / --config`: Config file path. Leave blank for default: `config.yml`
+```
+python3 analyser.py \
+  --host <FMC_IP> \
+  --username <user> \
+  --password <pwd> \
+  [--acp <policy_name>] \
+  [--config <config.yml>] \
+  [--default-domain <corp.example.com>] \
+  [--output <path/to/final.xlsx>] \
+  [--no-hit-counts]
+```
 
-### Usage examples
+| Flag | Purpose | Default |
+| --- | --- | --- |
+| `-H / --host` | FMC IP or hostname (required) | — |
+| `-U / --username` | FMC login user (required) | — |
+| `-P / --password` | FMC login password (required) | — |
+| `-A / --acp` | Name of a specific access policy. `all` analyses every policy | `all` |
+| `-C / --config` | Risk-threshold config file | `config.yml` |
+| `-D / --default-domain` | Domain to append to hostname-only FMC FQDN objects (e.g. `client-hostname` → `client-hostname.corp.example.com`) | none |
+| `-O / --output` | Output xlsx path | `exports/final.xlsx` |
+| `--no-hit-counts` | Skip per-device operational hit-count queries (faster run, empty Hit Count / Last Hit / Hit Status columns) | counts ON |
 
-- Run with default settings:
+### Examples
+
+Run with the defaults against one FMC:
+
+```bash
+python3 analyser.py --host 10.10.10.1 --username admin --password 'secret'
+```
+
+Single policy, custom config, qualified FQDN objects, and a date-stamped output:
 
 ```bash
 python3 analyser.py \
-  --host 10.10.10.1
-  --username administrator
-  --password administrator!
+  --host 10.10.10.1 --username admin --password 'secret' \
+  --acp Sample_policy \
+  --config config.high-security.yml \
+  --default-domain corp.example.com \
+  --output reports/fmc_audit_$(date +%F).xlsx
 ```
 
-- Run with custom parameters:
+Fast run without operational hit counts:
 
 ```bash
-python3 analyser.py \
-  --host 10.10.10.1
-  --username administrator
-  --password administrator!
-  --acp Sample_policy
-  --config my_conf.yml
+python3 analyser.py --host 10.10.10.1 --username admin --password 'secret' --no-hit-counts
 ```
 
-- Run by functions:
+### As a library
 
 ```python
-# Import FMC Analyser module
-import fmc_analyser
+from logic.fmc_loader import FMCLoader
+from logic.builder_logic import Builder
+from logic.export_data_logic import Data
+from logic.excel_export import Export
 
-# Load access policies from Cisco Secure Firewall Management System
-fmcloader = logic.fmc_loader.FMCLoader(fmc_host='10.10.10.1', username='superman', password='not_batman123', acp_name='gotham_sec')
+fmc = FMCLoader(fmc_host='10.10.10.1', username='admin', password='secret', acp_name='all')
+builder = Builder(fmc, default_domain='corp.example.com')
+data = Data(builder, config='config.yml')
 
-# Build up the data models
-builder = logic.builder_logic.Builder(fmcloader)
-
-# Parse FMC data into easy-to-use formats
-data = logic.export_data_logic.Data(builder, config='my_conf.yml')
-
-# Generate Excel report for access policies
-logic.excel_export(data.access_policies_data, exp.ACCESS_POLICY_HEADER, 'access_policies_information')
+exp = Export()
+exp.export_to_excel(data.access_policies_data, exp.access_policy_header, 'exports', 'final.xlsx', 'policies')
 ```
 
-## Support
+## Output layout
 
-For any questions or issues, please contact our support team at <devnet@getcon.hu>.
+`final.xlsx` contains:
+
+| Sheet | What's in it |
+| --- | --- |
+| `summary` | Generated date, total rules, rules needing review, rating breakdown, top-10 highest-scoring rules |
+| `policies` | One row per access policy with rule counts, ratios, and average sizes |
+| `policy_index` | Maps each `access_rules_NN` sheet to its policy name and shows Critical / High / Medium / Needs-Review counts |
+| `access_rules_01`, `access_rules_02`, ... | One sheet per policy — see column reference below |
+| `ports` | Port objects + groups with size, risk flag, reference counts |
+| `networks` | Network objects + groups with size, depth, reference counts |
+
+### Access-rule sheet columns
+
+The headline columns sit at the front so a reader can scan straight down the left edge:
+
+1. **Rule Rating** — NONE / LOW / MEDIUM / HIGH / CRITICAL (color-coded)
+2. **Risk Score** — 0–18 (default sort key)
+3. **Needs Review** — Yes / No
+4. **Position** — 1-based position in the access policy (sort here to see rulebase order)
+5. **Name**, **Action**, **Enabled**
+6. **Hit Count**, **Last Hit**, **Hit Status** (Used / Unused / N/A)
+7. Source / Destination zones, networks, geolocations, ports
+8. Size + per-dimension risk category breakdown
+9. Duplicate / Reversed / Merge Candidate relationships
+
+Default sort is `Needs Review = Yes` first, then by Risk Score descending. Excel's auto-filter on the header row lets a service owner re-sort or filter — e.g. `Hit Status = Unused` AND `Rule Rating = HIGH` → rules that are dangerous on paper but never fire (good cleanup candidates).
+
+## Config file
+
+`config.yml` defines the risk thresholds. Edit the config file to align with your policies — see the comments for tuning.
+
+## Requirements
+
+- Python ≥ 3.9
+- Cisco Secure FMC API 7.6.x or later
+- `fmcapi >= 20240903.0` (see `requirements.txt`)
 
 ## License
 
-This project is licensed under the GNU General Public License version 3.0 - see the LICENSE file for details.
+This project is licensed under the GNU General Public License version 3.0 — see the LICENSE file for details.
 
 ## Acknowledgments
 
@@ -113,7 +155,6 @@ This project is licensed under the GNU General Public License version 3.0 - see 
 - Barnabás Kerekes (@kerekesb)
 - Botond Barta
 - Péter Rostás
+- Rasmus Karlsson (@routeralle-se)
 
 ---
-
-Thank you for choosing FMC Analyser for your security analysis needs. We're committed to continually improving our tool to help you better secure your network infrastructure.

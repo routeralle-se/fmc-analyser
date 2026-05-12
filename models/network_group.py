@@ -20,11 +20,13 @@ class NetworkGroup(NetworkObject):
             self_ip_set = IPSet([network.value for network in self_flatten_networks if not isinstance(network, FQDNObject)])
             __value_ip_set = IPSet([__value.value for __value in __value_flatten_networks if not isinstance(__value, FQDNObject)])
 
-            self_fqdn = [network.value for network in self_flatten_networks if isinstance(network, FQDNObject)]
-            __value_fqdn = [__value.value for __value in __value_flatten_networks if isinstance(__value, FQDNObject)]
+            # Compare FQDNs via their canonical form so hostname-only entries
+            # don't re-trigger strict validation. Sorted for order-independence.
+            self_fqdn = sorted(n.canonical() for n in self_flatten_networks if isinstance(n, FQDNObject))
+            __value_fqdn = sorted(n.canonical() for n in __value_flatten_networks if isinstance(n, FQDNObject))
 
             return self_ip_set == __value_ip_set and self_fqdn == __value_fqdn
-        
+
         return False
 
     def flat_network_object_grp(self) -> list[NetworkObject]:

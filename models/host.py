@@ -8,7 +8,7 @@ from models.network_object import NetworkObject
 class Host(NetworkObject):
     def __init__(self, id: str, name: str, value: str) -> None:
         super().__init__(id, name)
-        self.value = IPNetwork(value)
+        self.value = IPNetwork((value or '').strip())
 
     def __eq__(self, __value: object) -> bool:
         if isinstance(__value, Host):
