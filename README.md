@@ -7,7 +7,7 @@ Forked from [GetCon-Hungary/fmc-analyser](https://github.com/GetCon-Hungary/fmc-
 
 ## Overview
 
-FMC Analyser is a tool for analysing access policies from Cisco Secure Firewall Management Center. It pulls policies, rules, networks, ports, geolocations and per-rule hit counts and writes a styled Excel report so security and service owners can see at a glance which rules need attention.
+FMC Analyser is a tool for analysing access policies from Cisco Secure Firewall Management Center — both on-prem FMC and cloud-delivered FMC (cdFMC) via Cisco Security Cloud Control. It pulls policies, rules, networks, ports, geolocations and per-rule hit counts and writes a styled Excel report so security and service owners can see at a glance which rules need attention.
 
 ## Key features
 
@@ -29,7 +29,12 @@ FMC Analyser is a tool for analysing access policies from Cisco Secure Firewall 
 git clone https://github.com/routeralle-se/fmc-analyser.git
 cd fmc-analyser
 pip install -r requirements.txt
+
+# on-prem FMC
 python3 analyser.py --host <FMC_IP> --username <user> --password <pwd>
+
+# cloud-delivered FMC (cdFMC)
+python3 analyser.py --host <cdFMC_hostname> --token <SCC_API_token>
 ```
 
 The analyser writes its output to `exports/final.xlsx` by default.
@@ -38,21 +43,32 @@ The analyser writes its output to `exports/final.xlsx` by default.
 
 ```
 python3 analyser.py \
-  --host <FMC_IP> \
-  --username <user> \
-  --password <pwd> \
+  --host <FMC_IP_or_cdFMC_hostname> \
+  (--username <user> --password <pwd> | --token <SCC_API_token>) \
   [--acp <policy_name>] \
   [--config <config.yml>] \
   [--default-domain <corp.example.com>] \
   [--output <path/to/final.xlsx>] \
-  [--no-hit-counts]
+  [--no-hit-counts] \
+  [--insecure]
 ```
+
+The analyser talks to both deployment models:
+
+- **On-prem FMC** — authenticate with `--username` / `--password`, as before.
+- **cloud-delivered FMC (cdFMC)** — authenticate with `--token` only. Generate an API token in Cisco Security Cloud Control (Settings → API Tokens) and use your tenant's cdFMC hostname (e.g. `cisco-<tenant>.app.<region>.cdo.cisco.com`) as `--host`. Passing `--token` is all it takes to switch modes.
+
+Secrets can also come from environment variables (`FMC_USERNAME`, `FMC_PASSWORD`, `FMC_TOKEN`), which keeps them out of shell history and `ps` output — recommended for the long-lived SCC tokens.
+
+> **Tip:** Security Cloud Control rate-limits API calls, and the per-device hit-count collection is by far the chattiest part of a run. The analyser retries automatically when throttled, but on a large tenant the first cdFMC run is quicker with `--no-hit-counts`; drop the flag once you know the run completes cleanly.
 
 | Flag | Purpose | Default |
 | --- | --- | --- |
-| `-H / --host` | FMC IP or hostname (required) | — |
-| `-U / --username` | FMC login user (required) | — |
-| `-P / --password` | FMC login password (required) | — |
+| `-H / --host` | FMC IP/hostname, or cdFMC tenant hostname (required) | — |
+| `-U / --username` | FMC login user (on-prem mode) | env `FMC_USERNAME` |
+| `-P / --password` | FMC login password (on-prem mode) | env `FMC_PASSWORD` |
+| `-T / --token` | Security Cloud Control API token — switches to cdFMC mode | env `FMC_TOKEN` |
+| `--insecure` | Skip TLS certificate verification in cdFMC mode (on-prem is always unverified) | verify in cdFMC mode |
 | `-A / --acp` | Name of a specific access policy. `all` analyses every policy | `all` |
 | `-C / --config` | Risk-threshold config file | `config.yml` |
 | `-D / --default-domain` | Domain to append to hostname-only FMC FQDN objects (e.g. `client-hostname` → `client-hostname.corp.example.com`) | none |
@@ -84,6 +100,13 @@ Fast run without operational hit counts:
 python3 analyser.py --host 10.10.10.1 --username admin --password 'secret' --no-hit-counts
 ```
 
+Cloud-delivered FMC (cdFMC), token via environment variable:
+
+```bash
+export FMC_TOKEN='eyJhbGciOi...'
+python3 analyser.py --host cisco-mytenant.app.eu.cdo.cisco.com
+```
+
 ### As a library
 
 ```python
@@ -93,6 +116,8 @@ from logic.export_data_logic import Data
 from logic.excel_export import Export
 
 fmc = FMCLoader(fmc_host='10.10.10.1', username='admin', password='secret', acp_name='all')
+# or, against a cloud-delivered FMC:
+# fmc = FMCLoader(fmc_host='cisco-mytenant.app.eu.cdo.cisco.com', api_key='<SCC token>', acp_name='all')
 builder = Builder(fmc, default_domain='corp.example.com')
 data = Data(builder, config='config.yml')
 
@@ -136,7 +161,7 @@ Default sort is `Needs Review = Yes` first, then by Risk Score descending. Excel
 ## Requirements
 
 - Python ≥ 3.9
-- Cisco Secure FMC API 7.6.x or later
+- Cisco Secure FMC API 7.6.x or later — on-prem, or cloud-delivered FMC via Cisco Security Cloud Control
 - `fmcapi >= 20240903.0` (see `requirements.txt`)
 
 ## License

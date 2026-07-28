@@ -5,20 +5,50 @@ class FMCLoader:
     def __init__(  # noqa: D107
         self,
         fmc_host: str,
-        username: str,
-        password: str,
-        acp_name: str,
+        username: str | None = None,
+        password: str | None = None,
+        acp_name: str = 'all',
         include_hit_counts: bool = True,
+        api_key: str | None = None,
+        cdfmc: bool | None = None,
+        verify_cert: bool | None = None,
     ) -> None:
         import fmcapi
         self._fmcapi = fmcapi
-        with fmcapi.FMC(
+        if cdfmc is None:
+            cdfmc = api_key is not None
+        if api_key:
+            auth_kwargs = {'api_key': api_key, 'cdfmc': cdfmc}
+        elif username and password:
+            auth_kwargs = {'username': username, 'password': password}
+        else:
+            raise ValueError(
+                'Provide either api_key (cdFMC) or username and password (on-prem FMC).',
+            )
+        if verify_cert is None:
+            # cdFMC presents a publicly trusted certificate; on-prem FMCs
+            # are typically self-signed, so keep fmcapi's default there.
+            verify_cert = cdfmc
+        prev_verify = fmcapi.FMC.VERIFY_CERT
+        fmcapi.FMC.VERIFY_CERT = verify_cert
+        try:
+            self.__load(fmc_host, acp_name, include_hit_counts, auth_kwargs)
+        finally:
+            fmcapi.FMC.VERIFY_CERT = prev_verify
+
+    def __load(
+        self,
+        fmc_host: str,
+        acp_name: str,
+        include_hit_counts: bool,
+        auth_kwargs: dict,
+    ) -> None:
+        with self._fmcapi.FMC(
             host=fmc_host,
-            username=username,
-            password=password,
             autodeploy=False,
             logging_level='NOTSET',
             timeout=120,
+            **auth_kwargs,
         ) as self.fmc:
             self.protocol_port_objs = self.__safe_get(self._fmcapi.ProtocolPortObjects)
             self.port_obj_groups = self.__safe_get(self._fmcapi.PortObjectGroups)

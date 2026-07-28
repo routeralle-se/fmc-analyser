@@ -72,12 +72,18 @@ def _build_summary_rows(data, policies):
 
 
 if __name__ == "__main__":
-    print('--- FMC Analyser ---')
-    print('Getting data from FMC ... ', end='', flush=True)
     parser = argparse.ArgumentParser(description='FMC Analyser')
-    parser.add_argument('-H', '--host', required=True, help='IP address of FMC')
-    parser.add_argument('-U', '--username', required=True, help='FMC login username')
-    parser.add_argument('-P', '--password', required=True, help='FMC login password')
+    parser.add_argument('-H', '--host', required=True, help='IP address or hostname of FMC / cdFMC')
+    parser.add_argument('-U', '--username', required=False, default=os.environ.get('FMC_USERNAME'),
+                        help='FMC login username (on-prem mode). Env fallback: FMC_USERNAME')
+    parser.add_argument('-P', '--password', required=False, default=os.environ.get('FMC_PASSWORD'),
+                        help='FMC login password (on-prem mode). Env fallback: FMC_PASSWORD')
+    parser.add_argument('-T', '--token', required=False, default=os.environ.get('FMC_TOKEN'),
+                        help='Security Cloud Control API token. When given, the analyser connects '
+                             'in cdFMC mode instead of username/password. Env fallback: FMC_TOKEN')
+    parser.add_argument('--insecure', action='store_true', default=False,
+                        help='Skip TLS certificate verification in cdFMC mode '
+                             '(on-prem connections are always unverified).')
     parser.add_argument('-A', '--acp', required=False, default='all', help='Rule name you want to analyse. Leave blank for default "all"')
     parser.add_argument('-C', '--config', required=False, default='config.yml', help='Config file path. Leave blank for default: config.yml')
     parser.add_argument('-D', '--default-domain', required=False, default=None,
@@ -88,10 +94,27 @@ if __name__ == "__main__":
                         help='Skip per-device operational hit-count queries.')
     ARGS = parser.parse_args()
 
-    fmcloader = FMCLoader(
-        ARGS.host, ARGS.username, ARGS.password, ARGS.acp,
-        include_hit_counts=ARGS.hit_counts,
-    )
+    if ARGS.token:
+        if ARGS.username or ARGS.password:
+            parser.error('--token (cdFMC) and --username/--password (on-prem) are mutually exclusive')
+    elif not (ARGS.username and ARGS.password):
+        parser.error('provide --username and --password, or --token for cdFMC')
+
+    print('--- FMC Analyser ---')
+    print('Getting data from {} ... '.format('cdFMC' if ARGS.token else 'FMC'), end='', flush=True)
+    try:
+        fmcloader = FMCLoader(
+            ARGS.host, ARGS.username, ARGS.password, ARGS.acp,
+            include_hit_counts=ARGS.hit_counts,
+            api_key=ARGS.token,
+            verify_cert=False if ARGS.insecure else None,
+        )
+    except SystemExit:
+        # fmcapi calls exit(1) itself on authentication failure.
+        sys.stderr.write('\nAuthentication to {} failed — check host and credentials{}.\n'.format(
+            ARGS.host, '/token' if ARGS.token else '',
+        ))
+        sys.exit(1)
     print('OK')
 
     print('Building models ... ', end='', flush=True)
